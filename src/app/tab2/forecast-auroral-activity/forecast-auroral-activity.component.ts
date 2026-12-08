@@ -5,6 +5,7 @@ import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
+  computed,
   DestroyRef,
   inject,
   Injector,
@@ -26,19 +27,15 @@ import { AuroraEnumColours, SolarWindTypes } from '../../models/aurorav3';
 import type { CityCoords } from '../../models/cities';
 import { MAIN_TEXT_COLOR, SOLARWIND_NOWTIME_BGC_CHART_COLOR, SOLARWIND_NOWTIME_CHART_COLOR } from '../../models/colors';
 import { ELocales } from '../../models/locales';
-import {
-  colorSwitcher,
-  convertUnitMeasure,
-  determineColorsOfValue,
-  manageDates,
-  updateDataChart,
-  updateGradientBackgroundChart,
-} from '../../models/utils';
+import { colorSwitcher, convertUnitMeasure, determineColorsOfValue, updateDataChart, updateGradientBackgroundChart } from '../../models/utils';
 import { HourClock, MeasureUnits } from '../../models/weather';
 import { ModalComponent } from '../../shared/modal/modal.component';
 import { PlaceholderChartsComponent } from '../../shared/placeholders/placeholder-charts/placeholder-charts.component';
 
 const numberMaxNextHours = 12;
+type SolarWindPoint = { timestamp: number; value: number };
+type SolarCycleValue = number | null;
+
 Chart.register(...registerables, annotationPlugin);
 
 @Component({
@@ -67,19 +64,57 @@ export class ForecastAuroralActivityComponent implements OnChanges {
   readonly loading = input(false);
   readonly mapLocation = input<CityCoords>();
 
+  readonly solarWindSeries = computed(() => {
+    const speed: SolarWindPoint[] = [];
+    const density: SolarWindPoint[] = [];
+    const bz: SolarWindPoint[] = [];
+    const bt: SolarWindPoint[] = [];
+    const measure = this.measure();
+
+    for (const sample of this.solarWind()) {
+      if (typeof sample?.propagated_time_tag !== 'string') continue;
+      const time = moment.utc(sample.propagated_time_tag, moment.ISO_8601, true);
+      if (!time.isValid()) continue;
+      const timestamp = time.valueOf();
+
+      if (Number.isFinite(sample.speed) && sample.speed >= 0) speed.push({ timestamp, value: convertUnitMeasure(sample.speed, measure) });
+      if (Number.isFinite(sample.density) && sample.density >= 0) density.push({ timestamp, value: sample.density });
+      if (Number.isFinite(sample.bz)) bz.push({ timestamp, value: sample.bz });
+      if (Number.isFinite(sample.bt) && sample.bt >= 0) bt.push({ timestamp, value: sample.bt });
+    }
+    return { speed, density, bz, bt };
+  });
+
+  readonly solarCycleSeries = computed(() => {
+    const labels: string[] = [];
+    const sunspots: SolarCycleValue[] = [];
+    const solarFlux: SolarCycleValue[] = [];
+
+    for (const cycle of this.solarCycle()) {
+      if (typeof cycle?.timeTag !== 'string' || !moment.utc(cycle.timeTag, 'YYYY-MM', true).isValid()) continue;
+      const ssn = ForecastAuroralActivityComponent._solarPrediction(cycle.predictedSsn);
+      const f10 = ForecastAuroralActivityComponent._solarPrediction(cycle.predictedSolarFlux);
+      if (ssn === null && f10 === null) continue;
+
+      labels.push(cycle.timeTag);
+      sunspots.push(ssn);
+      solarFlux.push(f10);
+    }
+    return { labels, sunspots, solarFlux };
+  });
+
   private _chartKpForecast?: Chart<ChartType, number[], string>;
   private _chartKpForecast27?: Chart<ChartType, number[], string>;
   private _chartKpDensity?: Chart<ChartType, number[], string>;
   private _chartKpSpeed?: Chart<ChartType, number[], string>;
   private _chartKpBz?: Chart<ChartType, number[], string>;
   private _chartKpBt?: Chart<ChartType, number[], string>;
-  private _chartCycle?: Chart<ChartType, number[], string>;
+  private _chartCycle?: Chart<'line', SolarCycleValue[], string>;
 
   private _marker?: Marker;
   private _map?: Map;
   private _mapObserver?: IntersectionObserver;
   private _mapVisible = false;
-  private _formattedAnnotationDate = '';
   private readonly _mapElement = viewChild.required<ElementRef<HTMLDivElement>>('mapCanvas');
 
   constructor() {
@@ -109,11 +144,10 @@ export class ForecastAuroralActivityComponent implements OnChanges {
     afterNextRender(
       () => {
         if (changes['mapLocation']) this._updateMinimap();
-        this._formattedAnnotationDate = manageDates(+moment(), this.hourClock() === HourClock.TWENTYFOUR ? 'HH[h]mm' : 'hh:mm A');
         if (changes['kpForecast']) this._chartNextHoursForecast(this.kpForecast(), changes['kpForecast'].firstChange);
         if (changes['kpForecast27']) this._chartForecast27day(this.kpForecast27(), changes['kpForecast27'].firstChange);
-        if (['solarWind', 'measure', 'hourClock'].some(key => changes[key])) this._calculateDataForChartSolarWind(this.solarWind());
-        if (changes['solarCycle'] || changes['locale']) this._calculateDataForChartSolarCycle(this.solarCycle());
+        if (['solarWind', 'measure', 'hourClock'].some(key => changes[key])) this._updateSolarWindCharts();
+        if (changes['solarCycle'] || changes['locale']) this._updateSolarCycleChart();
         this._cdr.markForCheck();
       },
       { injector: this._injector },
@@ -178,14 +212,11 @@ export class ForecastAuroralActivityComponent implements OnChanges {
     const nextHoursForecast = [];
     const nextHoursDate = [];
     const nextHoursColors = [];
-    for (const unit of forecast) {
-      const utcOffsetInMinutes = moment().utcOffset();
-      if (nextHoursForecast.length < numberMaxNextHours) {
-        nextHoursDate.push(moment.utc(unit.timeTag).add(utcOffsetInMinutes, 'minutes').local().format('HH') + 'h');
-        nextHoursForecast.push(unit.kpIndex);
-        const color = unit.kpIndex >= 6 ? AuroraEnumColours.red : (unit.color ?? determineColorsOfValue('kp', unit.kpIndex));
-        nextHoursColors.push(colorSwitcher(color));
-      }
+    for (const unit of forecast.slice(0, numberMaxNextHours)) {
+      nextHoursDate.push(moment(unit.timeTag).format('HH[h]'));
+      nextHoursForecast.push(unit.kpIndex);
+      const color = unit.kpIndex >= 6 ? AuroraEnumColours.red : (unit.color ?? determineColorsOfValue('kp', unit.kpIndex));
+      nextHoursColors.push(colorSwitcher(color));
     }
     if (firstChange || !this._chartKpForecast) {
       // 14 values
@@ -273,73 +304,44 @@ export class ForecastAuroralActivityComponent implements OnChanges {
     });
   }
 
-  /* les heures contenues dans solarWind ne sont pas toujours correctes, parfois on a 13h17 13h18 13h20 avec des sauts.
-    Ce qui implique qu'on ne peut pas afficher l'heure actuelle sur les graphiques de vent solaire. On arrondie alors avec le temps le plus proche grâce à cette fonction
-  **/
-  private _nearestHourFn(formattedAnnotationDate: string, labels: string[]): string | undefined {
-    if (labels.length === 0) {
-      return;
-    }
-    return labels?.reduce((prev, curr) => {
-      const currentDiff = Math.abs(moment(formattedAnnotationDate, 'HH:mm').diff(moment(curr, 'HH:mm'))); // Différence entre heure actuelle et cible
-      const prevDiff = Math.abs(moment(formattedAnnotationDate, 'HH:mm').diff(moment(prev, 'HH:mm'))); // Différence entre heure précédente et cible
-
-      return currentDiff < prevDiff ? curr : prev; // Renvoie le temps le plus proche
-    });
-  }
-
-  private _calculateDataForChartSolarWind(forecast: SolarWind[]): void {
-    const bzForecast = [],
-      speedForecast = [],
-      btForecast = [],
-      densityForecast = [],
-      solarWindDate = [];
-
-    for (const unit of forecast) {
-      solarWindDate.push(manageDates(unit.propagated_time_tag, this.hourClock() === HourClock.TWENTYFOUR ? 'HH[h]mm' : 'hh:mm A'));
-      densityForecast.push(unit.density);
-      bzForecast.push(unit.bz);
-      btForecast.push(unit.bt);
-      speedForecast.push(convertUnitMeasure(unit.speed, this.measure()));
-    }
-    const hour = { nearest: this._nearestHourFn(this._formattedAnnotationDate, solarWindDate), real: this._formattedAnnotationDate };
+  private _updateSolarWindCharts(): void {
+    const { density, speed, bz, bt } = this.solarWindSeries();
+    const now = Date.now();
+    const format = this.hourClock() === HourClock.TWENTYFOUR ? 'HH[h]mm' : 'hh:mm A';
     this._chartKpDensity?.destroy();
     this._chartKpSpeed?.destroy();
     this._chartKpBz?.destroy();
     this._chartKpBt?.destroy();
-    this._chartKpDensity = ForecastAuroralActivityComponent._chartSolarWind(SolarWindTypes.DENSITY, solarWindDate, densityForecast, hour);
-    this._chartKpSpeed = ForecastAuroralActivityComponent._chartSolarWind(SolarWindTypes.SPEED, solarWindDate, speedForecast, hour, this.measure());
-    this._chartKpBz = ForecastAuroralActivityComponent._chartSolarWind(SolarWindTypes.BZ, solarWindDate, bzForecast, hour);
-    this._chartKpBt = ForecastAuroralActivityComponent._chartSolarWind(SolarWindTypes.BT, solarWindDate, btForecast, hour);
+    this._chartKpDensity = ForecastAuroralActivityComponent._chartSolarWind(SolarWindTypes.DENSITY, density, now, format);
+    this._chartKpSpeed = ForecastAuroralActivityComponent._chartSolarWind(SolarWindTypes.SPEED, speed, now, format, this.measure());
+    this._chartKpBz = ForecastAuroralActivityComponent._chartSolarWind(SolarWindTypes.BZ, bz, now, format);
+    this._chartKpBt = ForecastAuroralActivityComponent._chartSolarWind(SolarWindTypes.BT, bt, now, format);
   }
 
-  private _calculateDataForChartSolarCycle(solarCycles: SolarCycle[]): void {
-    const solarCycleDate = [];
-    const predictedF10 = [];
-    const predictedSsn = [];
-    const colorSsn = colorSwitcher(AuroraEnumColours.red);
-    const colorF10 = colorSwitcher(AuroraEnumColours.green);
+  private static _solarPrediction(value: SolarCycle['predictedSsn']): SolarCycleValue {
+    const number = typeof value === 'string' && value.trim() ? Number(value) : value;
+    return typeof number === 'number' && Number.isFinite(number) && number >= 0 ? number : null;
+  }
 
-    for (const cycle of solarCycles) {
-      predictedF10.push(cycle.predictedSolarFlux);
-      predictedSsn.push(cycle.predictedSsn);
-      solarCycleDate.push(cycle.timeTag);
-    }
+  private _updateSolarCycleChart(): void {
+    const { labels, sunspots, solarFlux } = this.solarCycleSeries();
     this._chartCycle?.destroy();
-    this._chartCycle = this._chartSolarCycle(solarCycleDate, predictedSsn, predictedF10, colorSsn, colorF10);
+    this._chartCycle = labels.length ? this._chartSolarCycle(labels, sunspots, solarFlux) : undefined;
   }
 
   // https://www.chartjs.org/docs/latest/charts/line.html#point-styling
   private static _chartSolarWind(
     type: SolarWindTypes,
-    labels: string[],
-    data: number[],
-    formattedHour: { real: string; nearest: string | undefined },
+    points: SolarWindPoint[],
+    now: number,
+    format: string,
     measure?: MeasureUnits,
   ): Chart<ChartType, number[], string> | undefined {
-    if (data.length === 0) {
-      return undefined;
-    }
+    if (points.length === 0) return;
+
+    const labels = points.map(point => moment(point.timestamp).format(format));
+    const data = points.map(point => point.value);
+    const nearest = points.reduce((closest, point) => (Math.abs(point.timestamp - now) < Math.abs(closest.timestamp - now) ? point : closest));
     return new Chart<ChartType, number[], string>(type, {
       type: 'line',
       data: {
@@ -365,11 +367,11 @@ export class ForecastAuroralActivityComponent implements OnChanges {
               line1: {
                 type: 'line',
                 drawTime: 'afterDatasetsDraw',
-                value: formattedHour.nearest, // On doit trouver le plus proche label si pas de correspondance.....
+                value: moment(nearest.timestamp).format(format),
                 scaleID: 'x',
                 label: {
                   display: true,
-                  content: ['🕘' + formattedHour.real],
+                  content: ['🕘' + moment(now).format(format)],
                   backgroundColor: SOLARWIND_NOWTIME_BGC_CHART_COLOR,
                   position: 'start',
                   rotation: 90,
@@ -415,14 +417,10 @@ export class ForecastAuroralActivityComponent implements OnChanges {
     });
   }
 
-  private _chartSolarCycle(
-    labels: string[],
-    dataSsn: number[],
-    dataF10: number[],
-    colorsSsn: string,
-    colorsF10: string,
-  ): Chart<ChartType, number[], string> {
-    return new Chart<ChartType, number[], string>('cycle', {
+  private _chartSolarCycle(labels: string[], dataSsn: SolarCycleValue[], dataF10: SolarCycleValue[]): Chart<'line', SolarCycleValue[], string> {
+    const colorsSsn = colorSwitcher(AuroraEnumColours.red);
+    const colorsF10 = colorSwitcher(AuroraEnumColours.green);
+    return new Chart<'line', SolarCycleValue[], string>('cycle', {
       type: 'line',
       data: {
         labels: labels,

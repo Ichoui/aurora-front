@@ -63,6 +63,8 @@ export function convertUnitTemperature(nb: number, unit: TemperatureUnits): numb
  * @param nowDate {boolean} : Quand on commence avec une date non générée par un serveur et qui se met auto en UTC
  * */
 export function manageDates(date: number | string, format: string, locale?: ELocales, timezoneUnix?: number, nowDate = false): string {
+  if (typeof date === 'number' ? !Number.isFinite(date) : typeof date !== 'string' || !date.trim()) return '';
+
   let d: moment.Moment;
   if (nowDate) {
     d = moment
@@ -72,7 +74,7 @@ export function manageDates(date: number | string, format: string, locale?: ELoc
   } else {
     d = timezoneUnix ? moment.unix((date as number) + timezoneUnix).locale(locale ?? moment.locale()) : moment.utc(date).local();
   }
-  return d.format(format);
+  return d.isValid() ? d.format(format) : '';
 }
 
 // Arrondir à 2 chiffres

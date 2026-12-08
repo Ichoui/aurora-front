@@ -130,13 +130,13 @@ export class Tab1Page implements ViewWillEnter, OnDestroy {
         const weather: CachedWeather = {
           coords: { lat, long },
           locale: this.locale,
-          dataCurrentWeather: forecast.current,
-          dataHourly: forecast.hourly,
-          dataSevenDay: forecast.daily,
+          dataCurrentWeather: forecast?.current ?? null,
+          dataHourly: Array.isArray(forecast?.hourly) ? forecast.hourly : [],
+          dataSevenDay: Array.isArray(forecast?.daily) ? forecast.daily : [],
           city: place?.name ?? this.city,
           country: place ? countryNameFromCode(place.country, this.locale) : this.country,
           date: new Date(),
-          timezoneOffset: forecast.timezone_offset,
+          timezoneOffset: Number.isFinite(forecast?.timezone_offset) ? forecast.timezone_offset : 0,
         };
         this._showWeather(weather, location.label);
         this.staleWeather = false;
@@ -156,11 +156,12 @@ export class Tab1Page implements ViewWillEnter, OnDestroy {
 
   private _showWeather(weather: CachedWeather | null, locationLabel?: string): void {
     this.dataCurrentWeather = weather?.dataCurrentWeather ?? null;
-    this.dataHourly = weather?.dataHourly ?? [];
-    this.dataSevenDay = weather?.dataSevenDay ?? [];
+    this.dataHourly = Array.isArray(weather?.dataHourly) ? weather.dataHourly : [];
+    this.dataSevenDay = Array.isArray(weather?.dataSevenDay) ? weather.dataSevenDay : [];
     this.city = weather?.city || locationLabel || '';
     this.country = weather?.country ?? '';
-    this.tzOffset = weather?.timezoneOffset ?? 0;
+    const offset = weather?.timezoneOffset ?? 0;
+    this.tzOffset = Number.isFinite(offset) ? offset : 0;
   }
 
   private _completeRefresh(): void {

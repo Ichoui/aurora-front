@@ -52,14 +52,19 @@ export interface Kp27day {
 
 export interface KpForecast {
   kpIndex: number;
-  timeTag: Date | string;
+  timeTag: Date;
   color?: AuroraEnumColours; // Set in client side base on kpIndex value
 }
 
+export type KpForecastSample = {
+  kpIndex?: number | null;
+  timeTag?: Date | string | null;
+};
+
 export interface SolarCycle {
   timeTag: string; // "2022-04"
-  predictedSsn: number;
-  predictedSolarFlux: number;
+  predictedSsn: number | string | null;
+  predictedSolarFlux: number | string | null;
 }
 
 export interface KpCurrent {
@@ -73,7 +78,7 @@ export interface KpCurrent {
 export interface SwpcData {
   forecastSolarCycle: SolarCycle[];
   forecastSolarWind: SolarWind[];
-  forecastKp: KpForecast[];
+  forecastKp: KpForecastSample[];
   forecastTwentySevenDays: string;
   instantKp: KpCurrent;
 }

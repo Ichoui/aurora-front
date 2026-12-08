@@ -38,11 +38,9 @@
       </ion-popover>
     </div>
     <div class="sub">{{ 'tab2.forecast.nexthours.sub' | translate }}</div>
-    <canvas id="kpnexthours" #canvNextHour></canvas>
-    @if (kpForecast().length === 0) {
-      <div class="data-not-displayed" [routerLink]="['/tabs', 'tab2', 'helpcenter']">
-        {{ 'tab2.forecast.no-data' | translate }}
-      </div>
+    <canvas id="kpnexthours" #canvNextHour [style.display]="!loading() && kpForecast().length === 0 ? 'none' : null"></canvas>
+    @if (!loading() && kpForecast().length === 0) {
+      <ng-container *ngTemplateOutlet="noChartData; context: { message: 'tab2.forecast.nexthours.unavailable' }" />
     }
     <ng-container *ngTemplateOutlet="loading() ? isLoading : null; context: { canvHeight: canvNextHour?.style.height }" />
   </div>
@@ -62,12 +60,8 @@
       </ion-popover>
     </div>
     <div class="sub">{{ 'tab2.forecast.longterm.sub' | translate }}</div>
-    <canvas id="kpforecast" #canvKpForecast></canvas>
-    @if (kpForecast27().length === 0) {
-      <div class="data-not-displayed" [routerLink]="['/tabs', 'tab2', 'helpcenter']">
-        {{ 'tab2.forecast.no-data' | translate }}
-      </div>
-    }
+    <canvas id="kpforecast" #canvKpForecast [style.display]="!loading() && kpForecast27().length === 0 ? 'none' : null"></canvas>
+    <ng-container *ngTemplateOutlet="!loading() && kpForecast27().length === 0 ? noChartData : null" />
     <ng-container *ngTemplateOutlet="loading() ? isLoading : null; context: { canvHeight: canvKpForecast?.style.height }" />
   </div>
 
@@ -86,12 +80,8 @@
       </ion-popover>
     </div>
     <div class="sub">{{ 'tab2.forecast.speed.sub' | translate: { unit: measure() === 'metric' ? 'km/s' : 'mps' } }}</div>
-    <canvas id="speed" #canvSpeed></canvas>
-    @if (solarWind().length === 0) {
-      <div class="data-not-displayed" [routerLink]="['/tabs', 'tab2', 'helpcenter']">
-        {{ 'tab2.forecast.no-data' | translate }}
-      </div>
-    }
+    <canvas id="speed" #canvSpeed [style.display]="!loading() && solarWindSeries().speed.length === 0 ? 'none' : null"></canvas>
+    <ng-container *ngTemplateOutlet="!loading() && solarWindSeries().speed.length === 0 ? noChartData : null" />
     <ng-container *ngTemplateOutlet="loading() ? isLoading : null; context: { canvHeight: canvSpeed?.style.height }" />
   </div>
 
@@ -110,12 +100,8 @@
       </ion-popover>
     </div>
     <div class="sub">{{ 'tab2.forecast.density.sub' | translate }}</div>
-    <canvas id="density" #canvDensity></canvas>
-    @if (solarWind().length === 0) {
-      <div class="data-not-displayed" [routerLink]="['/tabs', 'tab2', 'helpcenter']">
-        {{ 'tab2.forecast.no-data' | translate }}
-      </div>
-    }
+    <canvas id="density" #canvDensity [style.display]="!loading() && solarWindSeries().density.length === 0 ? 'none' : null"></canvas>
+    <ng-container *ngTemplateOutlet="!loading() && solarWindSeries().density.length === 0 ? noChartData : null" />
     <ng-container *ngTemplateOutlet="loading() ? isLoading : null; context: { canvHeight: canvDensity?.style.height }" />
   </div>
 
@@ -134,12 +120,8 @@
       </ion-popover>
     </div>
     <div class="sub">{{ 'tab2.forecast.bz.sub' | translate }}</div>
-    <canvas id="bz" #canvBz></canvas>
-    @if (solarWind().length === 0) {
-      <div class="data-not-displayed" [routerLink]="['/tabs', 'tab2', 'helpcenter']">
-        {{ 'tab2.forecast.no-data' | translate }}
-      </div>
-    }
+    <canvas id="bz" #canvBz [style.display]="!loading() && solarWindSeries().bz.length === 0 ? 'none' : null"></canvas>
+    <ng-container *ngTemplateOutlet="!loading() && solarWindSeries().bz.length === 0 ? noChartData : null" />
     <ng-container *ngTemplateOutlet="loading() ? isLoading : null; context: { canvHeight: canvBz?.style.height }" />
   </div>
 
@@ -158,12 +140,8 @@
       </ion-popover>
     </div>
     <div class="sub">{{ 'tab2.forecast.bt.sub' | translate }}</div>
-    <canvas id="bt" #canvBt></canvas>
-    @if (solarWind().length === 0) {
-      <div class="data-not-displayed" [routerLink]="['/tabs', 'tab2', 'helpcenter']">
-        {{ 'tab2.forecast.no-data' | translate }}
-      </div>
-    }
+    <canvas id="bt" #canvBt [style.display]="!loading() && solarWindSeries().bt.length === 0 ? 'none' : null"></canvas>
+    <ng-container *ngTemplateOutlet="!loading() && solarWindSeries().bt.length === 0 ? noChartData : null" />
     <ng-container *ngTemplateOutlet="loading() ? isLoading : null; context: { canvHeight: canvBt?.style.height }" />
   </div>
 
@@ -182,12 +160,8 @@
       </ion-popover>
     </div>
     <div class="sub">{{ 'tab2.forecast.cycle.sub' | translate }}</div>
-    <canvas id="cycle" #canvCycle></canvas>
-    @if (solarCycle().length === 0) {
-      <div class="data-not-displayed" [routerLink]="['/tabs', 'tab2', 'helpcenter']">
-        {{ 'tab2.forecast.no-data' | translate }}
-      </div>
-    }
+    <canvas id="cycle" #canvCycle [style.display]="!loading() && solarCycleSeries().labels.length === 0 ? 'none' : null"></canvas>
+    <ng-container *ngTemplateOutlet="!loading() && solarCycleSeries().labels.length === 0 ? noChartData : null" />
     <ng-container *ngTemplateOutlet="loading() ? isLoading : null; context: { canvHeight: canvCycle?.style.height }" />
   </div>
 
@@ -212,6 +186,13 @@
 
   <ng-template #isLoading let-canvHeight="canvHeight">
     <app-placeholder-charts [canvHeight]="canvHeight" />
+  </ng-template>
+
+  <ng-template #noChartData let-message="message">
+    <p class="sub data-not-displayed" role="status">
+      {{ (message || 'global.chart-unavailable') | translate }}
+      <a [routerLink]="['/tabs', 'tab2', 'helpcenter']">{{ 'global.info' | translate }}</a>
+    </p>
   </ng-template>
 
   <ng-template #documentation let-cardId="cardId" let-path="path">

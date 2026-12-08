@@ -1,4 +1,4 @@
-import type { KpCurrent, KpForecast, SolarCycle, SolarWind } from './aurorav3';
+import type { KpCurrent, KpForecastSample, SolarCycle, SolarWind } from './aurorav3';
 import type { CityCoords, LocationSelection } from './cities';
 import type { ELocales } from './locales';
 import type { Currently, Daily, HourClock, Hourly, MeasureUnits, TemperatureUnits } from './weather';
@@ -6,7 +6,7 @@ import type { Currently, Daily, HourClock, Hourly, MeasureUnits, TemperatureUnit
 export interface CachedWeather {
   coords?: CityCoords;
   locale?: ELocales;
-  dataCurrentWeather: Currently;
+  dataCurrentWeather: Currently | null;
   dataHourly: Hourly[];
   dataSevenDay: Daily[];
   city: string;
@@ -26,8 +26,8 @@ export interface StorageSchema {
   ACEdate: Date | string;
   solarCycle: SolarCycle[];
   solarWind: SolarWind[];
-  kpForecast: KpForecast[];
+  kpForecast: KpForecastSample[];
   kp27day: string;
   localNowcast: { coords: CityCoords; probability: number | null; updatedAt: number };
-  kpCurrent: KpCurrent;
+  kpCurrent: KpCurrent | null;
 }

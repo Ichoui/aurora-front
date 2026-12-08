@@ -6,6 +6,7 @@
     "back": "Retour",
     "cancel": "Annuler",
     "info": "Plus d'infos",
+    "chart-unavailable": "Données temporairement indisponibles.",
     "error": {
       "solarwind": " - Erreur réseau / module NOAA SWPC",
       "geoloc": " - Erreur réseau / module de géolocalisation",
@@ -91,6 +92,7 @@
       "poles.explanations.info": "Les données sont issues du vent solaire et du temps de propagation du vent solaire entre le point Lagrange 1, où se trouve le satellite DISCOVR, jusqu'à la Terre.",
       "nexthours.title": "Kp Index",
       "nexthours.sub": "Prévisions - prochaines heures",
+      "nexthours.unavailable": "Prévisions Kp temporairement indisponibles.",
       "longterm.title": "Kp Index",
       "longterm.sub": "Prévisions - 27 jours",
       "density.title": "Densitée des particules",
@@ -111,7 +113,6 @@
       "select": "Choisir une localisation",
       "another": "Essaye un autre endroit",
       "unknown": "Inconnue",
-      "no-data": "La donnée ne s'affiche plus ? Touche ici",
       "tooltip": {
         "map": "Touche la carte ou recherche une ville pour prévisualiser un lieu. « Utiliser ce lieu » confirme ton choix.<br>La couche OVATION indique la probabilité d’observation au zénith.",
         "kp-next-hours": "Kp Index maximum par tranches de 3 heures.<br> Plus l'indice est haut, et meilleures sont les conditions géomagnétique pour observer une Aurore Boréale.<br>Tempête géomagnétique à partir de Kp5.",

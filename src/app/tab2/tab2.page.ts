@@ -8,7 +8,7 @@ import moment from 'moment';
 import { Subscription } from 'rxjs';
 import type { SwiperContainer } from 'swiper/element';
 import { AuroraService } from '../aurora.service';
-import type { Kp27day, KpCurrent, KpForecast, SolarCycle, SolarWind, SwpcData } from '../models/aurorav3';
+import type { Kp27day, KpCurrent, KpForecast, KpForecastSample, SolarCycle, SolarWind, SwpcData } from '../models/aurorav3';
 import type { LocationSelection } from '../models/cities';
 import { ELocales } from '../models/locales';
 import { determineColorsOfValue } from '../models/utils';
@@ -145,13 +145,13 @@ export class Tab2Page implements ViewWillEnter, OnDestroy {
   private _showActivity(
     solarCycle: SolarCycle[],
     solarWind: SolarWind[],
-    kpForecast: KpForecast[],
+    kpForecast: KpForecastSample[],
     outlook: string,
     kpCurrent: KpCurrent | null,
   ): void {
-    this.solarCycle = solarCycle;
-    this.solarWindInstant = this._getSolarWind(solarWind, true);
-    this.solarWind = this._getSolarWind(solarWind);
+    this.solarCycle = Array.isArray(solarCycle) ? solarCycle : [];
+    this.solarWind = Array.isArray(solarWind) ? solarWind : [];
+    this.solarWindInstant = this._getInstantSolarWind(this.solarWind);
     this.kpForecast = this._getKpForecast(kpForecast);
     this.kpForecast27days = this._getKpForecast27day(outlook);
     this.kpCurrent = kpCurrent;
@@ -161,16 +161,18 @@ export class Tab2Page implements ViewWillEnter, OnDestroy {
     this._requests.add(
       this._auroraService.getAllSwpcDatas$(location.lat, location.long).subscribe({
         next: (data: SwpcData) => {
-          this._showActivity(data.forecastSolarCycle, data.forecastSolarWind, data.forecastKp, data.forecastTwentySevenDays, data.instantKp);
+          const kpForecast = Array.isArray(data?.forecastKp) ? data.forecastKp : [];
+          const outlook = typeof data?.forecastTwentySevenDays === 'string' ? data.forecastTwentySevenDays : '';
+          this._showActivity(data?.forecastSolarCycle ?? [], data?.forecastSolarWind ?? [], kpForecast, outlook, data?.instantKp ?? null);
           this.loading = false;
           this._completeRefresh();
           this._cdr.markForCheck();
           void Promise.all([
-            this._storageService.setData('kpCurrent', data.instantKp),
-            this._storageService.setData('solarCycle', data.forecastSolarCycle),
-            this._storageService.setData('solarWind', data.forecastSolarWind),
-            this._storageService.setData('kpForecast', data.forecastKp),
-            this._storageService.setData('kp27day', data.forecastTwentySevenDays),
+            this._storageService.setData('kpCurrent', this.kpCurrent),
+            this._storageService.setData('solarCycle', this.solarCycle),
+            this._storageService.setData('solarWind', this.solarWind),
+            this._storageService.setData('kpForecast', kpForecast),
+            this._storageService.setData('kp27day', outlook),
           ])
             .then(() => this._storageService.setData('ACEdate', new Date()))
             .catch((error: unknown) => console.warn('Activity cache unavailable', error));
@@ -211,47 +213,53 @@ export class Tab2Page implements ViewWillEnter, OnDestroy {
     this._eventRefresh = undefined;
   }
 
-  private _getSolarWind(dataSolarWind: SolarWind[], instant: true): SolarWind | null;
-  private _getSolarWind(dataSolarWind: SolarWind[], instant?: false): SolarWind[];
-  private _getSolarWind(dataSolarWind: SolarWind[], instant = false): SolarWind[] | SolarWind | null {
-    if (dataSolarWind.length === 0) {
-      return instant ? null : [];
-    }
-    if (instant) {
-      return dataSolarWind.reduce((a, b) => {
-        const aDiff = moment.utc(a.propagated_time_tag).diff(moment.utc(new Date()));
-        return aDiff > 0 && aDiff < moment.utc(b.propagated_time_tag).diff(moment.utc(new Date())) ? a : b;
-      });
-    }
-    return dataSolarWind ?? [];
+  private _getInstantSolarWind(samples: SolarWind[]): SolarWind | null {
+    const valid = samples.filter(
+      sample => typeof sample?.propagated_time_tag === 'string' && moment.utc(sample.propagated_time_tag, moment.ISO_8601, true).isValid(),
+    );
+    if (valid.length === 0) return null;
+
+    const now = moment.utc();
+    return valid.reduce((a, b) => {
+      const aDiff = moment.utc(a.propagated_time_tag).diff(now);
+      return aDiff > 0 && aDiff < moment.utc(b.propagated_time_tag).diff(now) ? a : b;
+    });
   }
 
-  private _getKpForecast(kpForecast: KpForecast[]): KpForecast[] {
-    return kpForecast.map(kp => ({
-      color: determineColorsOfValue('kp', kp.kpIndex),
-      kpIndex: kp.kpIndex,
-      timeTag: new Date(kp.timeTag),
-    }));
+  private _getKpForecast(samples: KpForecastSample[] | null | undefined): KpForecast[] {
+    const forecast: KpForecast[] = [];
+    if (!Array.isArray(samples)) return forecast;
+
+    for (const sample of samples) {
+      const kpIndex = sample?.kpIndex;
+      const timestamp = sample?.timeTag;
+      if (typeof kpIndex !== 'number' || !Number.isFinite(kpIndex) || kpIndex < 0 || kpIndex > 9) continue;
+      if (typeof timestamp !== 'string' && !(timestamp instanceof Date)) continue;
+
+      const timeTag = moment.utc(timestamp, moment.ISO_8601, true);
+      if (!timeTag.isValid()) continue;
+
+      forecast.push({ kpIndex, timeTag: timeTag.toDate(), color: determineColorsOfValue('kp', kpIndex) });
+    }
+    return forecast;
   }
 
   private _getKpForecast27day(file: string): Kp27day[] {
-    const lineObject: Kp27day[] = [];
-    for (const [index, line] of file.split(/[\r\n]+/).entries()) {
-      const hashRegex = /#(\w*)/; // Ligne ne commençant pas par un commentaire #
-      if (index >= 11 && !hashRegex.exec(line)) {
-        // lineArray type : [Year, Month, Day, SolarF10.7, A-index, Largest KpIndex]
-        const lineArray = line.split(' ').filter(e => !!e);
-        if (!lineArray.length) {
-          break;
-        }
-        lineObject.push({
-          timeTag: moment(`${lineArray[2]} ${lineArray[1]} ${lineArray[0]}`, 'DD MMM').format('DD/MM'),
-          kpIndex: parseInt(lineArray[lineArray.length - 1]),
-          color: determineColorsOfValue('kp', parseInt(lineArray[lineArray.length - 1])),
-        });
-      }
+    const forecast: Kp27day[] = [];
+    if (typeof file !== 'string') return forecast;
+
+    for (const line of file.split(/\r?\n/)) {
+      const columns = line.trim().split(/\s+/);
+      if (columns.length !== 6 || !/^\d{4}$/.test(columns[0])) continue;
+
+      const [year, month, day, , , kp] = columns;
+      const date = moment.utc(`${year} ${month} ${day}`, 'YYYY MMM DD', 'en', true);
+      const kpIndex = Number(kp);
+      if (!date.isValid() || !Number.isInteger(kpIndex) || kpIndex < 0 || kpIndex > 9) continue;
+
+      forecast.push({ timeTag: date.format('DD/MM'), kpIndex, color: determineColorsOfValue('kp', kpIndex) });
     }
-    return lineObject;
+    return forecast;
   }
 
   /**

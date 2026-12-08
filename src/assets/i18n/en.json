@@ -5,6 +5,7 @@
     "back": "Back",
     "cancel": "Cancel",
     "info": "More info",
+    "chart-unavailable": "Data is temporarily unavailable.",
     "error": {
       "solarwind": " - Network error / NOAA SWPC module",
       "geoloc": " - Network error / geolocation module",
@@ -90,6 +91,7 @@
       "poles.explanation.info": "The data is based on the solar wind and its propagation time from Lagrange Point 1 (where the DSCOVR satellite is located) to Earth.",
       "nexthours.title": "Kp index",
       "nexthours.sub": "Next hours forecast",
+      "nexthours.unavailable": "Kp forecasts are temporarily unavailable.",
       "longterm.title": "Kp index",
       "longterm.sub": "27-day forecast",
       "density.title": "Particle density",
@@ -110,7 +112,6 @@
       "select": "Choose a location",
       "another": "Try another location",
       "unknown": "Unknown",
-      "no-data": "Data no longer showing? Tap here",
       "tooltip": {
         "map": "Tap the map or search for a city to preview a location. Select “Use this location” to confirm.<br>The OVATION layer shows the probability of an aurora overhead.",
         "kp-next-hours": "Maximum Kp index per 3-hour window.<br>The higher the index, the better the geomagnetic conditions for observing the Northern Lights.<br>Geomagnetic storms start at Kp 5.",

@@ -21,6 +21,9 @@ import { CalculateWindDegPipe } from './calculate-wind-deg.pipe';
 
 Chart.register(...registerables);
 
+type HourlyDetails = { timestamp: number; icon: string; description: string; rainProbability: number | null };
+type DailyForecast = Omit<Daily, 'pop' | 'weather'> & { pop: number | null; weather: Daily['weather'] | null };
+
 @Component({
   selector: 'app-meteo',
   templateUrl: './meteo.component.html',
@@ -66,8 +69,10 @@ export class MeteoComponent implements OnChanges {
   temperatureUnits = TemperatureUnits;
   private _nextHoursChart?: Chart<ChartType, number[], string>;
 
+  hasHourlyForecast = false;
+  hourlyDetails: HourlyDetails[] = [];
   cloudy: Cloudy[] = [];
-  days: Daily[] = [];
+  days: DailyForecast[] = [];
 
   todayTemp: DailyTemp | null = null;
   lottieConfig = {
@@ -89,10 +94,10 @@ export class MeteoComponent implements OnChanges {
         const weather = this.currentWeather();
         if (weather && ['currentWeather', 'coords', 'temperature', 'locale', 'hourClock', 'tzOffset'].some(key => changes[key]))
           this._todayForecast(weather);
-        if (this.hourlyWeather().length && ['hourlyWeather', 'temperature', 'locale', 'hourClock', 'tzOffset'].some(key => changes[key]))
+        if (changes['currentWeather'] && !weather) this.displayWeather.set(null);
+        if (['hourlyWeather', 'temperature', 'locale', 'hourClock', 'tzOffset'].some(key => changes[key]))
           this._nextHoursForecast(this.hourlyWeather());
-        if (this.sevenDayWeather().length && ['sevenDayWeather', 'temperature', 'locale', 'hourClock', 'tzOffset'].some(key => changes[key]))
-          this._sevenDayForecast(this.sevenDayWeather());
+        if (['sevenDayWeather', 'temperature', 'locale', 'tzOffset'].some(key => changes[key])) this._sevenDayForecast(this.sevenDayWeather());
         this._cdr.markForCheck();
       },
       { injector: this._injector },
@@ -106,7 +111,7 @@ export class MeteoComponent implements OnChanges {
       feels_like: convertUnitTemperature(currentWeather.feels_like, this.temperature()),
     });
 
-    if (currentWeather.sunset === currentWeather.sunrise) {
+    if (Number.isFinite(currentWeather.sunrise) && currentWeather.sunset === currentWeather.sunrise) {
       const polar = this._nearestSolstice();
       this.sunrise = polar;
       this.sunset = polar;
@@ -127,7 +132,7 @@ export class MeteoComponent implements OnChanges {
       );
     }
 
-    this._lotties(this._calculateWeaterIcons(currentWeather));
+    if (typeof currentWeather.weather?.[0]?.icon === 'string') this._lotties(this._calculateWeaterIcons(currentWeather));
 
     this.currentDatetime = manageDates(
       moment().unix(),
@@ -167,34 +172,50 @@ export class MeteoComponent implements OnChanges {
 
   private _nextHoursForecast(hourly: Hourly[]): void {
     this._nextHoursChart?.destroy();
+    this._nextHoursChart = undefined;
+    this.hourlyDetails = [];
     this.cloudy = [];
-    const temperaturesArr = [];
-    const nextHoursArr = [];
-    for (const [i, hours] of hourly.entries()) {
-      const hourClock = this.hourClock();
-      const locale = this.locale();
-      const tzOffset = this.tzOffset();
-      if (temperaturesArr.length < this.dataNumbersInChart && i % 2 === 0) {
-        const temp = convertUnitTemperature(Math.round(hours.temp), this.temperature());
-        temperaturesArr.push(temp);
-        nextHoursArr.push(manageDates(hours.dt, hourClock === HourClock.TWELVE ? 'hh A' : 'HH[h]', locale, tzOffset));
+    const points: { time: string; temperature: number }[] = [];
+    const format = this.hourClock() === HourClock.TWELVE ? 'hh A' : 'HH[h]';
+    const locale = this.locale();
+    const offset = this.tzOffset();
+    const unit = this.temperature();
+
+    for (const hour of hourly) {
+      if (!Number.isFinite(hour?.dt)) continue;
+      const time = manageDates(hour.dt, format, locale, offset, true);
+      if (!time) continue;
+
+      if (Number.isFinite(hour.temp)) {
+        const temperature = convertUnitTemperature(Math.round(hour.temp), unit);
+        if (Number.isFinite(temperature)) points.push({ time, temperature });
       }
-      const cloudy: Cloudy = {
-        percent: hours.clouds,
-        time: manageDates(hours.dt, hourClock === HourClock.TWELVE ? 'hh A' : 'HH[h]', locale, tzOffset),
-      };
-      if (this.cloudy.length < this.dataNumbersInChart) {
-        this.cloudy.push(cloudy);
+      if (this.cloudy.length < this.dataNumbersInChart && Number.isFinite(hour.clouds) && hour.clouds >= 0 && hour.clouds <= 100) {
+        this.cloudy.push({ percent: hour.clouds, time });
+      }
+      const conditions = hour.weather?.[0];
+      if (conditions?.icon && this.hourlyDetails.length < this.dataNumbersInChart) {
+        this.hourlyDetails.push({
+          timestamp: hour.dt,
+          icon: conditions.icon,
+          description: conditions.description,
+          rainProbability: Number.isFinite(hour.pop) ? hour.pop : null,
+        });
       }
     }
+
+    const displayed = points.filter((_, index) => index % 2 === 0).slice(0, this.dataNumbersInChart);
+    this.hasHourlyForecast = displayed.length > 0;
+    if (!this.hasHourlyForecast) return;
+
     this._nextHoursChart = new Chart<ChartType, number[], string>('next-hours', {
       type: 'line',
       plugins: [ChartDataLabels],
       data: {
-        labels: nextHoursArr,
+        labels: displayed.map(point => point.time),
         datasets: [
           {
-            data: temperaturesArr,
+            data: displayed.map(point => point.temperature),
             backgroundColor: [
               'rgba(105, 191, 175, 0.4)',
               'rgba(105, 191, 175, 0.4)',
@@ -265,25 +286,30 @@ export class MeteoComponent implements OnChanges {
 
   private _sevenDayForecast(sevenDayWeather: Daily[]): void {
     this.days = [];
-    sevenDayWeather.forEach((day: Daily, index) => {
+    this.todayTemp = null;
+    for (const [index, day] of sevenDayWeather.entries()) {
+      if (!Number.isFinite(day?.dt) || !Number.isFinite(day.temp?.min) || !Number.isFinite(day.temp?.max)) continue;
+      const date = manageDates(day.dt, 'ddd DD', this.locale(), this.tzOffset(), true);
+      if (!date) continue;
+      const temp = {
+        ...day.temp,
+        max: convertUnitTemperature(day.temp.max, this.temperature()),
+        min: convertUnitTemperature(day.temp.min, this.temperature()),
+      };
+      if (!Number.isFinite(temp.min) || !Number.isFinite(temp.max)) continue;
+
       if (index === 0) {
-        this.todayTemp = {
-          ...day.temp,
-          max: convertUnitTemperature(day.temp.max, this.temperature()),
-          min: convertUnitTemperature(day.temp.min, this.temperature()),
-        };
+        this.todayTemp = temp;
       } else {
         this.days.push({
           ...day,
-          date: manageDates(day.dt, 'ddd DD', this.locale(), this.tzOffset()),
-          temp: {
-            ...day.temp,
-            max: convertUnitTemperature(day.temp.max, this.temperature()),
-            min: convertUnitTemperature(day.temp.min, this.temperature()),
-          },
+          date,
+          temp,
+          pop: Number.isFinite(day.pop) ? day.pop : null,
+          weather: Array.isArray(day.weather) ? day.weather : null,
         });
       }
-    });
+    }
   }
 
   /**
