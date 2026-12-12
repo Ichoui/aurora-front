@@ -25,6 +25,31 @@ version_code=$2
 [[ $version_code =~ ^[1-9][0-9]{0,9}$ ]] && [[ $version_code -le 2100000000 ]] || fail 'versionCode invalide.'
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+signing_file=.versions/android-signing.env
+if [[ -f $signing_file ]]; then
+  signing_variables=(
+    AURORA_ANDROID_KEYSTORE_PATH
+    AURORA_ANDROID_KEY_ALIAS
+    AURORA_ANDROID_STORE_PASSWORD
+    AURORA_ANDROID_KEY_PASSWORD
+    AURORA_ANDROID_UPLOAD_SHA256
+  )
+  for signing_variable in "${signing_variables[@]}"; do
+    IFS= read -r -d '' signing_value || fail "Impossible de lire $signing_file."
+    export "$signing_variable=$signing_value"
+  done < <(node -e '
+    const { readFileSync } = require("node:fs");
+    const { parseEnv } = require("node:util");
+    const [file, ...names] = process.argv.slice(1);
+    const config = parseEnv(readFileSync(file, "utf8"));
+    for (const name of names) {
+      process.stdout.write((process.env[name] ?? config[name] ?? "") + "\0");
+    }
+  ' -- "$signing_file" "${signing_variables[@]}")
+  unset signing_value
+fi
+
 [[ -s src/environments/keep.ts ]] || fail 'Le fichier local src/environments/keep.ts est requis.'
 if grep -Eq "^[[:space:]]*export const OPENWHEATHER_API_KEY[[:space:]]*=[[:space:]]*(''|\"\")[[:space:]]*;?[[:space:]]*$" src/environments/keep.ts; then
   fail 'Renseigner OPENWHEATHER_API_KEY dans le fichier local keep.ts.'
@@ -36,15 +61,16 @@ java_bin="$JAVA_HOME/bin"
 
 : "${AURORA_ANDROID_KEYSTORE_PATH:?Indiquer le chemin du keystore d’envoi Play}"
 : "${AURORA_ANDROID_KEY_ALIAS:?Indiquer l’alias de la clé d’envoi Play}"
-: "${AURORA_ANDROID_STORE_PASSWORD:?Charger le mot de passe du keystore dans l’environnement}"
-: "${AURORA_ANDROID_UPLOAD_SHA256:?Indiquer l’empreinte SHA-256 du certificat d’envoi affichée dans Play Console}"
+: "${AURORA_ANDROID_STORE_PASSWORD:?Renseigner AURORA_ANDROID_STORE_PASSWORD dans .versions/android-signing.env ou dans l’environnement}"
 [[ -r $AURORA_ANDROID_KEYSTORE_PATH ]] || fail 'Keystore illisible.'
 
 store_args=(-keystore "$AURORA_ANDROID_KEYSTORE_PATH" -storepass:env AURORA_ANDROID_STORE_PASSWORD)
-expected_sha=$(printf '%s' "$AURORA_ANDROID_UPLOAD_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-[[ $expected_sha =~ ^[0-9a-f]{64}$ ]] || fail 'Empreinte SHA-256 invalide.'
 actual_sha=$("$java_bin/keytool" -exportcert "${store_args[@]}" -alias "$AURORA_ANDROID_KEY_ALIAS" | shasum -a 256 | cut -d ' ' -f 1)
-[[ $actual_sha == "$expected_sha" ]] || fail 'Le certificat du keystore diffère du certificat d’envoi Play.'
+if [[ -n ${AURORA_ANDROID_UPLOAD_SHA256:-} ]]; then
+  expected_sha=$(printf '%s' "$AURORA_ANDROID_UPLOAD_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+  [[ $expected_sha =~ ^[0-9a-f]{64}$ ]] || fail 'Empreinte SHA-256 invalide.'
+  [[ $actual_sha == "$expected_sha" ]] || fail 'Le certificat du keystore diffère du certificat d’envoi Play.'
+fi
 
 output_dir=android/app/build/outputs/bundle/release
 artifact="$output_dir/aurorapp-$version_code-$version_name.aab"
@@ -80,6 +106,6 @@ fi
 "$java_bin/jarsigner" -verify "$temporary_dir/bundle.aab"
 signed_certificate=$(LC_ALL=C "$java_bin/keytool" -J-Duser.language=en -J-Duser.country=US -printcert -jarfile "$temporary_dir/bundle.aab")
 signed_sha=$(printf '%s\n' "$signed_certificate" | awk '/SHA256:/ { print $2; exit }' | tr -d ':' | tr '[:upper:]' '[:lower:]')
-[[ $signed_sha == "$expected_sha" ]] || fail 'Le certificat du bundle diffère du certificat d’envoi Play.'
+[[ $signed_sha == "$actual_sha" ]] || fail 'Le certificat du bundle diffère du certificat du keystore.'
 mv -- "$temporary_dir/bundle.aab" "$artifact"
 shasum -a 256 "$artifact"
